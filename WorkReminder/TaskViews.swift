@@ -635,6 +635,9 @@ struct TaskReminderSheet: View {
                     Text("选中的整点会各提醒一次；至少选择一个时段。")
                         .font(.caption)
                         .foregroundStyle(Theme.secondaryText)
+                    Text("若首次提醒时间已过当前时间，保存后会自动顺延到 1 分钟后提醒一次。")
+                        .font(.caption2)
+                        .foregroundStyle(Theme.tertiaryText)
                 }
             }
             .navigationTitle("自定义提醒")
@@ -671,8 +674,14 @@ struct TaskReminderSheet: View {
             showEmptyHours = true
             return
         }
+        var effectiveStart: Date?
+        if startHas {
+            // DatePicker 只到分钟，秒数通常已过；若选的就是当前分钟，
+            // 直接顺延到 1 分钟后，保证保存后能收到一次提醒。
+            effectiveStart = start > Date().addingTimeInterval(5) ? start : Date().addingTimeInterval(60)
+        }
         store.setReminderSchedule(id: task.id,
-                                  start: startHas ? start : nil,
+                                  start: effectiveStart,
                                   enabled: enabled,
                                   hours: useGlobal ? nil : hours.sorted())
         dismiss()

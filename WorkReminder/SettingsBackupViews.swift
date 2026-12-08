@@ -13,6 +13,7 @@ struct SettingsView: View {
     @State private var showSummary = false
     @State private var pendingCount = 0
     @State private var nextPendingText = "读取中…"
+    @State private var scheduleError: String?
 
     var body: some View {
         Form {
@@ -39,6 +40,11 @@ struct SettingsView: View {
                 Text(nextPendingText)
                     .font(.caption)
                     .foregroundStyle(Theme.secondaryText)
+                if let scheduleError {
+                    Text("排程失败：\(scheduleError)")
+                        .font(.caption)
+                        .foregroundStyle(Theme.danger)
+                }
                 Button {
                     NotificationManager.shared.scheduleTest()
                 } label: {
@@ -172,7 +178,7 @@ struct SettingsView: View {
                         .font(.footnote)
                         .foregroundStyle(Theme.accent)
                 }
-                Text("智能工作提醒 V1.1.1 · 待办 / 客户 / UPS 设备 / 项目一体化本地管理")
+                Text("智能工作提醒 V1.1.2 · 待办 / 客户 / UPS 设备 / 项目一体化本地管理")
                     .font(.caption)
                     .foregroundStyle(Theme.secondaryText)
             } header: {
@@ -260,6 +266,7 @@ struct SettingsView: View {
     private func refreshPending() async {
         let snapshot = await NotificationManager.shared.pendingSnapshot()
         pendingCount = snapshot.count
+        scheduleError = NotificationManager.shared.lastScheduleError
         if snapshot.nextDates.isEmpty {
             nextPendingText = "暂无待发送提醒：请确认任务未完成、提醒已开启，并设置了时段。"
         } else {

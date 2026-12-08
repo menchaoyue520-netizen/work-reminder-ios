@@ -14,9 +14,13 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
     static let actionMute = "WR_MUTE"
 
     static let openTaskNotification = Notification.Name("WROpenTaskNotification")
+    /// 2.4 秒双音提示音，随 App 打包，不依赖系统默认音
+    static let taskSound = UNNotificationSound(named: UNNotificationSoundName("reminder_chime.wav"))
 
     /// 由 App 在启动时注入，用于把通知动作写回数据
     var onAction: ((_ action: String, _ taskID: UUID) -> Void)?
+    /// 最近一次排程失败原因，供设置页自检展示
+    var lastScheduleError: String?
 
     func registerCategories() {
         let complete = UNNotificationAction(identifier: Self.actionComplete, title: "已完成", options: [])
@@ -75,10 +79,14 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
             let start = max(task.remindStart ?? now, now)
             let hours = task.customReminderHours.flatMap { $0.isEmpty ? nil : $0 } ?? settings.reminderHours
 
-            // 首次提醒时间单独排一条：用户可能把时间设在 14:37 这类非整点，
-            // 不能只靠整点时段，否则“到了设定时间”不会响。
-            if let exactStart = task.remindStart, exactStart > now.addingTimeInterval(60) {
-                addEntry(exactStart, task)
+            // 首次提醒时间单独排一条：支持 14:37 这类非整点。
+            // 如果用户就在当前这一分钟设置，秒数已过，按“尽快提醒”处理。
+            if let exactStart = task.remindStart {
+                if exactStart > now.addingTimeInterval(10) {
+                    addEntry(exactStart, task)
+                } else if exactStart > now.addingTimeInterval(-180) {
+                    addEntry(now.addingTimeInterval(15), task)
+                }
             }
 
             for offset in 0...7 {
@@ -108,17 +116,23 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
             }
             if task.priority == .urgent { parts.append("紧急") }
             content.body = parts.isEmpty ? "任务尚未完成，请确认进度" : parts.joined(separator: "｜")
-            content.sound = .default
+            content.sound = Self.taskSound
             content.categoryIdentifier = Self.categoryTask
             content.userInfo = ["taskID": task.id.uuidString]
             content.threadIdentifier = "work-reminder"
 
-            var comps = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: date)
-            comps.second = 0
-            let trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)
+            let interval = date.timeIntervalSinceNow
+            guard interval > 5 else { continue }
+            let trigger = UNTimeIntervalNotificationTrigger(timeInterval: interval, repeats: false)
             let identifier = "wr.\(task.id.uuidString).\(Int(date.timeIntervalSince1970))"
             let request = UNNotificationRequest(identifier: identifier, content: content, trigger: trigger)
-            center.add(request)
+            center.add(request) { error in
+                if let error {
+                    DispatchQueue.main.async {
+                        NotificationManager.shared.lastScheduleError = error.localizedDescription
+                    }
+                }
+            }
         }
     }
 
@@ -127,7 +141,7 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
         let content = UNMutableNotificationContent()
         content.title = "测试提醒"
         content.body = "如果你看到这条通知，说明通知权限和送达都正常。"
-        content.sound = .default
+        content.sound = Self.taskSound
         content.threadIdentifier = "work-reminder-test"
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(5, seconds), repeats: false)
         let request = UNNotificationRequest(identifier: "wr.test.\(UUID().uuidString)",
