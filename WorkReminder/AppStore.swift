@@ -319,10 +319,9 @@ final class AppStore: ObservableObject {
     }
 
     func addContact(_ contact: Contact) -> Contact {
-        var item = contact
-        data.contacts.append(item)
+        data.contacts.append(contact)
         commit()
-        return item
+        return contact
     }
 
     func updateContact(_ contact: Contact) {
@@ -409,8 +408,7 @@ final class AppStore: ObservableObject {
     }
 
     func addMaintenance(_ record: MaintenanceRecord) {
-        var item = record
-        data.maintenanceRecords.insert(item, at: 0)
+        data.maintenanceRecords.insert(record, at: 0)
         if let idx = data.devices.firstIndex(where: { $0.id == record.deviceID }) {
             var device = data.devices[idx]
             if device.status == .fault { device.status = .normal }
@@ -418,7 +416,6 @@ final class AppStore: ObservableObject {
             data.devices[idx] = device
         }
         commit()
-        item.id = item.id
     }
 
     func deleteMaintenance(id: UUID) {
@@ -572,7 +569,7 @@ final class AppStore: ObservableObject {
             if tasks(of: company.id, includeClosed: false).isEmpty == false { return true }
             let last = data.communications.filter { $0.companyID == company.id }.map { $0.at }.max()
             if let last { return last < Date().addingDays(-14) }
-            return data.contacts(of: company.id).isEmpty == false
+            return contacts(of: company.id).isEmpty == false
         }
     }
 
