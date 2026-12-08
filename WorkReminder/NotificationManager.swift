@@ -63,22 +63,36 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
         let calendar = Calendar.current
         let now = Date()
         var entries: [(Date, TaskItem)] = []
+        var seenKeys = Set<String>()
+
+        func addEntry(_ date: Date, _ task: TaskItem) {
+            let key = "\(task.id.uuidString)-\(Int(date.timeIntervalSince1970))"
+            guard seenKeys.insert(key).inserted else { return }
+            entries.append((date, task))
+        }
 
         for task in tasks where task.isOpen && task.remindEnabled {
             let start = max(task.remindStart ?? now, now)
             let hours = task.customReminderHours.flatMap { $0.isEmpty ? nil : $0 } ?? settings.reminderHours
+
+            // 首次提醒时间单独排一条：用户可能把时间设在 14:37 这类非整点，
+            // 不能只靠整点时段，否则“到了设定时间”不会响。
+            if let exactStart = task.remindStart, exactStart > now.addingTimeInterval(60) {
+                addEntry(exactStart, task)
+            }
+
             for offset in 0...7 {
                 let day = calendar.startOfDay(for: now).addingDays(offset)
                 for hour in hours {
                     guard let slot = calendar.date(bySettingHour: hour, minute: 0, second: 0, of: day) else { continue }
-                    if slot <= now.addingTimeInterval(120) { continue }
+                    if slot < now.addingTimeInterval(60) { continue }
                     if slot < start { continue }
                     if let snooze = task.snoozeUntil, slot <= snooze { continue }
-                    entries.append((slot, task))
+                    addEntry(slot, task)
                 }
             }
             if let snooze = task.snoozeUntil, snooze > now.addingTimeInterval(60) {
-                entries.append((snooze, task))
+                addEntry(snooze, task)
             }
         }
 
@@ -106,6 +120,30 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
             let request = UNNotificationRequest(identifier: identifier, content: content, trigger: trigger)
             center.add(request)
         }
+    }
+
+    /// 立即发一条 5 秒后的测试通知，用于确认权限、声音和横幅是否正常
+    func scheduleTest(after seconds: TimeInterval = 5) {
+        let content = UNMutableNotificationContent()
+        content.title = "测试提醒"
+        content.body = "如果你看到这条通知，说明通知权限和送达都正常。"
+        content.sound = .default
+        content.threadIdentifier = "work-reminder-test"
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(5, seconds), repeats: false)
+        let request = UNNotificationRequest(identifier: "wr.test.\(UUID().uuidString)",
+                                            content: content,
+                                            trigger: trigger)
+        UNUserNotificationCenter.current().add(request)
+    }
+
+    /// 读取当前待发送通知，用于设置页自检
+    func pendingSnapshot() async -> (count: Int, nextDates: [Date]) {
+        let requests = await UNUserNotificationCenter.current().pendingNotificationRequests()
+        let dates = requests.compactMap { request -> Date? in
+            (request.trigger as? UNCalendarNotificationTrigger)?.nextTriggerDate()
+                ?? (request.trigger as? UNTimeIntervalNotificationTrigger)?.nextTriggerDate()
+        }
+        return (requests.count, dates.sorted())
     }
 
     private func companyName(task: TaskItem, companies: [Company]) -> String? {

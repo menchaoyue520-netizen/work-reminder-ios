@@ -52,7 +52,14 @@ final class AppStore: ObservableObject {
         attachmentsDirectory = folder.appendingPathComponent("Attachments", isDirectory: true)
         try? FileManager.default.createDirectory(at: attachmentsDirectory, withIntermediateDirectories: true)
         load()
-        Task { await refreshNotificationStatus() }
+        Task {
+            let current = await UNUserNotificationCenter.current().notificationSettings()
+            if current.authorizationStatus == .notDetermined {
+                _ = await NotificationManager.requestAuthorization()
+            }
+            await refreshNotificationStatus()
+            NotificationManager.shared.rebuild(tasks: data.tasks, settings: data.settings, companies: data.companies)
+        }
         NotificationManager.shared.registerCategories()
         NotificationManager.shared.rebuild(tasks: data.tasks, settings: data.settings, companies: data.companies)
     }

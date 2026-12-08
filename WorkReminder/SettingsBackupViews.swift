@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UserNotifications
 
 // MARK: - 设置
 
@@ -10,6 +11,8 @@ struct SettingsView: View {
 
     @State private var activeAlert: SettingsAlert?
     @State private var showSummary = false
+    @State private var pendingCount = 0
+    @State private var nextPendingText = "读取中…"
 
     var body: some View {
         Form {
@@ -29,6 +32,38 @@ struct SettingsView: View {
                 }
             } header: {
                 FormSectionHeader(text: "通知")
+            }
+
+            Section {
+                LabeledContent("待发送提醒", value: "\(pendingCount) 条")
+                Text(nextPendingText)
+                    .font(.caption)
+                    .foregroundStyle(Theme.secondaryText)
+                Button {
+                    NotificationManager.shared.scheduleTest()
+                } label: {
+                    Label("发送 5 秒后的测试通知", systemImage: "bell.badge")
+                        .font(.footnote)
+                        .foregroundStyle(Theme.accent)
+                }
+                Button {
+                    NotificationManager.shared.rebuild(tasks: store.data.tasks,
+                                                       settings: store.data.settings,
+                                                       companies: store.data.companies)
+                    Task {
+                        try? await Task.sleep(nanoseconds: 500_000_000)
+                        await refreshPending()
+                    }
+                } label: {
+                    Label("立即重新排程全部提醒", systemImage: "arrow.clockwise")
+                        .font(.footnote)
+                        .foregroundStyle(Theme.accent)
+                }
+                Text("先点测试通知：若 5 秒后仍没有横幅，请到 iPhone「设置 > 通知 > 智能工作提醒」确认允许通知、横幅和声音。")
+                    .font(.caption2)
+                    .foregroundStyle(Theme.tertiaryText)
+            } header: {
+                FormSectionHeader(text: "通知自检")
             }
 
             Section {
@@ -137,7 +172,7 @@ struct SettingsView: View {
                         .font(.footnote)
                         .foregroundStyle(Theme.accent)
                 }
-                Text("智能工作提醒 V1.1 · 待办 / 客户 / UPS 设备 / 项目一体化本地管理")
+                Text("智能工作提醒 V1.1.1 · 待办 / 客户 / UPS 设备 / 项目一体化本地管理")
                     .font(.caption)
                     .foregroundStyle(Theme.secondaryText)
             } header: {
@@ -146,6 +181,9 @@ struct SettingsView: View {
         }
         .navigationTitle("设置")
         .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            Task { await refreshPending() }
+        }
         .alert(item: $activeAlert) { alert in
             switch alert {
             case .biometrics:
@@ -215,6 +253,18 @@ struct SettingsView: View {
                                                    settings: store.data.settings,
                                                    companies: store.data.companies)
             }
+        }
+    }
+
+    @MainActor
+    private func refreshPending() async {
+        let snapshot = await NotificationManager.shared.pendingSnapshot()
+        pendingCount = snapshot.count
+        if snapshot.nextDates.isEmpty {
+            nextPendingText = "暂无待发送提醒：请确认任务未完成、提醒已开启，并设置了时段。"
+        } else {
+            let text = snapshot.nextDates.prefix(3).map { $0.dateTimeText }.joined(separator: "、")
+            nextPendingText = "最近待发：\(text)"
         }
     }
 

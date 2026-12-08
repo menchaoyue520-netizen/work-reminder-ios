@@ -326,6 +326,11 @@ struct TaskDetailView: View {
         let times = hours.map { String(format: "%02d:00", $0) }.joined(separator: " / ")
         return CardContainer(title: "提醒计划", icon: "bell.badge") {
             VStack(alignment: .leading, spacing: 8) {
+                if let first = task.remindStart {
+                    Text("首次提醒：\(first.dateTimeText)")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(Theme.primaryText)
+                }
                 Text("每天 \(times) 提醒\(task.customReminderHours == nil ? "（跟随全局设置）" : "（已自定义）")，未确认完成会持续提醒；完成、取消或关闭提醒后停止。")
                     .font(.caption)
                     .foregroundStyle(Theme.secondaryText)
@@ -434,6 +439,10 @@ struct TaskDetailView: View {
         let now = Date()
         let start = max(task.remindStart ?? now, now)
         if let snooze = task.snoozeUntil, snooze > now { return snooze }
+        var candidates: [Date] = []
+        if let exact = task.remindStart, exact > now {
+            candidates.append(exact)
+        }
         let calendar = Calendar.current
         let hours = task.customReminderHours ?? store.settings.reminderHours
         for offset in 0...7 {
@@ -441,11 +450,11 @@ struct TaskDetailView: View {
             for hour in hours {
                 if let slot = calendar.date(bySettingHour: hour, minute: 0, second: 0, of: day),
                    slot > now, slot >= start {
-                    return slot
+                    candidates.append(slot)
                 }
             }
         }
-        return nil
+        return candidates.min()
     }
 
     private func handleFileImport(_ result: Result<[URL], Error>) {
