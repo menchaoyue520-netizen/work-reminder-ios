@@ -137,7 +137,7 @@ struct SettingsView: View {
                         .font(.footnote)
                         .foregroundStyle(Theme.accent)
                 }
-                Text("智能工作提醒 V1.0 · 待办 / 客户 / UPS 设备 / 项目一体化本地管理")
+                Text("智能工作提醒 V1.1 · 待办 / 客户 / UPS 设备 / 项目一体化本地管理")
                     .font(.caption)
                     .foregroundStyle(Theme.secondaryText)
             } header: {
