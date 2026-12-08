@@ -11,6 +11,7 @@ struct ParsedTask {
     var deviceID: UUID?
     var companyName: String?
     var contactName: String?
+    var contactPhone: String?
     var deviceModel: String?
     var sourceText: String = ""
     var matchedAnyDate: Bool = false
@@ -108,8 +109,18 @@ enum NLParser {
         if let existing = bestContact(in: raw, contacts: contacts) {
             result.contactID = existing.id
             result.contactName = existing.name
+            if !existing.phone.isEmpty {
+                result.contactPhone = existing.phone
+            } else if let phone = phoneHit(in: raw)?.value {
+                result.contactPhone = phone
+            }
         } else if let name = extractContactName(from: raw) {
             result.contactName = name
+        }
+
+        if let hit = phoneHit(in: raw) {
+            if result.contactPhone == nil { result.contactPhone = hit.value }
+            working = working.replacingOccurrences(of: hit.token, with: " ")
         }
 
         if let existing = bestDevice(in: raw, devices: devices) {
@@ -363,6 +374,34 @@ enum NLParser {
         let matches = regex.matches(in: text, range: NSRange(location: 0, length: ns.length))
         guard let first = matches.first else { return nil }
         return ns.substring(with: first.range(at: 1))
+    }
+
+    private struct PhoneHit {
+        var token: String
+        var value: String
+    }
+
+    private static func phoneHit(in text: String) -> PhoneHit? {
+        let patterns = [
+            "(?:\\+?86[\\s-]?)?1[3-9]\\d{9}",
+            "0\\d{2,3}[-\\s]?\\d{7,8}"
+        ]
+        let ns = text as NSString
+        for pattern in patterns {
+            guard let regex = try? NSRegularExpression(pattern: pattern) else { continue }
+            let matches = regex.matches(in: text, range: NSRange(location: 0, length: ns.length))
+            for match in matches {
+                let token = ns.substring(with: match.range)
+                var digits = token.filter { $0.isNumber }
+                if digits.count == 13, digits.hasPrefix("86") {
+                    digits.removeFirst(2)
+                }
+                if digits.count >= 7 {
+                    return PhoneHit(token: token, value: digits)
+                }
+            }
+        }
+        return nil
     }
 
     private static func extractContactName(from text: String) -> String? {

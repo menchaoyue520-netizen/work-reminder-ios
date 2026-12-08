@@ -254,6 +254,7 @@ struct ParseConfirmView: View {
     @State private var deviceID: UUID?
     @State private var companyName: String
     @State private var contactName: String
+    @State private var contactPhone: String
     @State private var deviceModel: String
     @State private var createCompany: Bool
     @State private var createContact: Bool
@@ -276,6 +277,7 @@ struct ParseConfirmView: View {
         _deviceID = State(initialValue: parsed.deviceID)
         _companyName = State(initialValue: parsed.companyName ?? "")
         _contactName = State(initialValue: parsed.contactName ?? "")
+        _contactPhone = State(initialValue: parsed.contactPhone ?? "")
         _deviceModel = State(initialValue: parsed.deviceModel ?? "")
         _createCompany = State(initialValue: parsed.companyID == nil && parsed.companyName != nil)
         _createContact = State(initialValue: parsed.contactID == nil && parsed.contactName != nil)
@@ -344,10 +346,23 @@ struct ParseConfirmView: View {
                 FormSectionHeader(text: "客户与联系人")
             }
 
-            if parsed.contactID == nil && !contactName.isEmpty {
+            if !contactName.isEmpty || !contactPhone.isEmpty || parsed.contactID != nil {
                 Section {
-                    TextField("联系人", text: $contactName)
-                    Toggle("保存时新建联系人", isOn: $createContact)
+                    if let contactID, let contact = store.contact(contactID) {
+                        LabeledContent("联系人", value: contact.name)
+                    } else {
+                        TextField("联系人", text: $contactName)
+                    }
+                    TextField("联系电话", text: $contactPhone)
+                        .keyboardType(.phonePad)
+                    if parsed.contactID == nil, !contactName.isEmpty {
+                        Toggle("保存时新建联系人", isOn: $createContact)
+                    }
+                } header: {
+                    FormSectionHeader(text: "联系人电话")
+                } footer: {
+                    Text("从输入文字中自动识别手机号/座机号；保存后会写入客户联系人档案。")
+                        .font(.caption2)
                 }
             }
 
@@ -412,6 +427,7 @@ struct ParseConfirmView: View {
         if let due = parsed.dueDate { items.append("截止 \(due.shortDate)") }
         if let company = parsed.companyName { items.append("客户 \(company)") }
         if let contact = parsed.contactName { items.append("联系人 \(contact)") }
+        if let phone = parsed.contactPhone, !phone.isEmpty { items.append("电话 \(phone)") }
         if let device = parsed.deviceModel { items.append("设备 \(device)") }
         items.append("优先级 \(parsed.priority.label)")
         return items
@@ -438,8 +454,16 @@ struct ParseConfirmView: View {
         }
         if contact == nil, createContact, !contactName.trimmed.isEmpty {
             var newContact = Contact(name: contactName.trimmed)
+            newContact.phone = contactPhone.trimmed
             newContact.companyID = company
             contact = store.addContact(newContact).id
+        } else if let contactID = contact,
+                  let existing = store.contact(contactID),
+                  !contactPhone.trimmed.isEmpty,
+                  existing.phone != contactPhone.trimmed {
+            var updated = existing
+            updated.phone = contactPhone.trimmed
+            store.updateContact(updated)
         }
         if device == nil, createDevice, !deviceModel.trimmed.isEmpty {
             var newDevice = Device()

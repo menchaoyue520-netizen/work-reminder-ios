@@ -6,6 +6,7 @@ struct CustomerListView: View {
     @State private var query = ""
     @State private var showAdd = false
     @State private var showAddContact = false
+    @State private var showTextImport = false
     @State private var editingContact: Contact?
 
     var body: some View {
@@ -47,6 +48,11 @@ struct CustomerListView: View {
                         } label: {
                             Label("新建联系人（可从通讯录导入）", systemImage: "person.crop.circle.badge.plus")
                         }
+                        Button {
+                            showTextImport = true
+                        } label: {
+                            Label("粘贴文字自动识别客户/电话", systemImage: "text.magnifyingglass")
+                        }
                     } label: {
                         Image(systemName: "plus")
                     }
@@ -57,6 +63,9 @@ struct CustomerListView: View {
             }
             .sheet(isPresented: $showAddContact) {
                 NavigationStack { ContactEditView(companyID: nil) }
+            }
+            .sheet(isPresented: $showTextImport) {
+                NavigationStack { ContactTextImportView() }
             }
             .sheet(item: $editingContact) { contact in
                 NavigationStack { ContactEditView(companyID: contact.companyID, contact: contact) }
@@ -168,6 +177,122 @@ struct CustomerListView: View {
             .background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .buttonStyle(.plain)
+    }
+}
+
+// MARK: - 文字识别客户与电话
+
+struct ContactTextImportView: View {
+    @EnvironmentObject private var store: AppStore
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var text = ""
+    @State private var companyName = ""
+    @State private var contactName = ""
+    @State private var phone = ""
+    @State private var companyID: UUID?
+    @State private var contactID: UUID?
+
+    var body: some View {
+        Form {
+            Section {
+                ZStack(alignment: .topLeading) {
+                    if text.isEmpty {
+                        Text("粘贴聊天记录、名片文字或邮件签名，例如：\n济南移动 刘经理 13800138000")
+                            .font(.footnote)
+                            .foregroundStyle(Theme.tertiaryText)
+                            .padding(.top, 8)
+                            .padding(.leading, 4)
+                    }
+                    TextEditor(text: $text)
+                        .frame(minHeight: 130)
+                        .font(.footnote)
+                }
+            } header: {
+                FormSectionHeader(text: "粘贴文字")
+            } footer: {
+                Text("自动识别公司/客户名称、联系人称呼和手机号/座机号。")
+                    .font(.caption2)
+            }
+
+            Section("识别结果（可修改）") {
+                TextField("客户 / 公司名称", text: $companyName)
+                TextField("联系人", text: $contactName)
+                TextField("联系电话", text: $phone)
+                    .keyboardType(.phonePad)
+                if let companyID, let company = store.company(companyID) {
+                    Text("匹配到已有客户：\(company.name)")
+                        .font(.caption)
+                        .foregroundStyle(Theme.success)
+                }
+                if let contactID, let contact = store.contact(contactID) {
+                    Text("匹配到已有联系人：\(contact.name)")
+                        .font(.caption)
+                        .foregroundStyle(Theme.success)
+                }
+            }
+
+            Section {
+                Button {
+                    save()
+                } label: {
+                    Label("保存到客户信息", systemImage: "person.crop.circle.badge.checkmark")
+                        .font(.footnote.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                }
+                .disabled(companyName.trimmed.isEmpty && contactName.trimmed.isEmpty && phone.trimmed.isEmpty)
+            }
+        }
+        .navigationTitle("文字识别客户")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+        }
+        .onChange(of: text) { _, _ in parseText() }
+    }
+
+    private func parseText() {
+        let parsed = NLParser.parse(text,
+                                    companies: store.data.companies,
+                                    contacts: store.data.contacts,
+                                    devices: store.data.devices)
+        companyName = parsed.companyName ?? ""
+        contactName = parsed.contactName ?? ""
+        phone = parsed.contactPhone ?? ""
+        companyID = parsed.companyID
+        contactID = parsed.contactID
+    }
+
+    private func save() {
+        var targetCompany = companyID
+        let companyText = companyName.trimmed
+        if targetCompany == nil, !companyText.isEmpty {
+            if let matched = store.data.companies.first(where: { $0.name == companyText }) {
+                targetCompany = matched.id
+            } else {
+                targetCompany = store.addCompany(Company(name: companyText)).id
+            }
+        }
+
+        var targetContact = contactID
+        let phoneText = phone.trimmed
+        if targetContact == nil, !phoneText.isEmpty,
+           let matched = store.data.contacts.first(where: { $0.phone == phoneText }) {
+            targetContact = matched.id
+        }
+
+        if let targetContact, let existing = store.contact(targetContact) {
+            var updated = existing
+            if !phoneText.isEmpty { updated.phone = phoneText }
+            if let targetCompany { updated.companyID = targetCompany }
+            if !contactName.trimmed.isEmpty { updated.name = contactName.trimmed }
+            store.updateContact(updated)
+        } else if !contactName.trimmed.isEmpty {
+            store.addContact(Contact(companyID: targetCompany,
+                                     name: contactName.trimmed,
+                                     phone: phoneText))
+        }
+        dismiss()
     }
 }
 
@@ -611,6 +736,7 @@ struct ContactEditView: View {
     @State private var wechat = ""
     @State private var email = ""
     @State private var note = ""
+    @State private var companyDraft = ""
     @State private var showContactPicker = false
 
     init(companyID: UUID?, contact: Contact? = nil) {
@@ -648,6 +774,17 @@ struct ContactEditView: View {
             Section("备注") {
                 TextEditor(text: $note).frame(minHeight: 60)
             }
+
+            if companyID == nil {
+                Section {
+                    TextField("公司 / 单位名称", text: $companyDraft)
+                    Text("保存后会按该名称创建客户档案，并把联系人挂到该客户下；留空则保存为独立联系人。")
+                        .font(.caption2)
+                        .foregroundStyle(Theme.tertiaryText)
+                } header: {
+                    FormSectionHeader(text: "所属客户")
+                }
+            }
         }
         .navigationTitle(existing == nil ? "添加联系人" : "编辑联系人")
         .navigationBarTitleDisplayMode(.inline)
@@ -664,6 +801,15 @@ struct ContactEditView: View {
                 Button("保存") {
                     let clean = name.trimmed
                     guard !clean.isEmpty else { return }
+                    var targetCompanyID = companyID
+                    if targetCompanyID == nil, !companyDraft.trimmed.isEmpty {
+                        let draft = companyDraft.trimmed
+                        if let matched = store.data.companies.first(where: { $0.name == draft }) {
+                            targetCompanyID = matched.id
+                        } else {
+                            targetCompanyID = store.addCompany(Company(name: draft)).id
+                        }
+                    }
                     if var contact = existing {
                         contact.name = clean
                         contact.title = title.trimmed
@@ -672,10 +818,10 @@ struct ContactEditView: View {
                         contact.wechat = wechat.trimmed
                         contact.email = email.trimmed
                         contact.note = note.trimmed
-                        contact.companyID = companyID
+                        contact.companyID = targetCompanyID
                         store.updateContact(contact)
                     } else {
-                        store.addContact(Contact(companyID: companyID, name: clean, title: title.trimmed,
+                        store.addContact(Contact(companyID: targetCompanyID, name: clean, title: title.trimmed,
                                                  department: department.trimmed, phone: phone.trimmed,
                                                  wechat: wechat.trimmed, email: email.trimmed, note: note.trimmed))
                     }
@@ -691,8 +837,8 @@ struct ContactEditView: View {
                 let importedPhone = ContactImport.phone(contact)
                 if !importedPhone.isEmpty { phone = importedPhone }
                 let org = ContactImport.organization(contact)
-                if !org.isEmpty, note.trimmed.isEmpty {
-                    note = "单位：\(org)"
+                if !org.isEmpty {
+                    companyDraft = org
                 }
                 showContactPicker = false
             }
