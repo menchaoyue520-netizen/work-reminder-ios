@@ -1,0 +1,51 @@
+workflows:
+  ios-unsigned:
+    name: 智能工作提醒 iOS 未签名包
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      xcode: 16.4
+      vars:
+        XCODE_PROJECT: WorkReminder.xcodeproj
+        XCODE_SCHEME: WorkReminder
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: main
+          include: true
+          source: true
+    scripts:
+      - name: 安装 XcodeGen
+        script: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          xcodegen --version
+      - name: 生成 Xcode 工程
+        script: |
+          xcodegen generate
+          xcodebuild -list -project "$XCODE_PROJECT"
+      - name: 免签编译
+        script: |
+          xcodebuild \
+            -project "$XCODE_PROJECT" \
+            -scheme "$XCODE_SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+      - name: 打包 IPA
+        script: |
+          rm -rf Payload WorkReminder-unsigned.ipa
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/WorkReminder.app Payload/
+          zip -qr WorkReminder-unsigned.ipa Payload
+          ls -lh WorkReminder-unsigned.ipa
+    artifacts:
+      - WorkReminder-unsigned.ipa
+      - build/Build/Products/Release-iphoneos/*.dSYM
