@@ -18,6 +18,26 @@ final class AppStore: ObservableObject {
         set { data.settings = newValue }
     }
 
+    // MARK: 微信纪要
+
+    var weChatDigests: [WeChatDigest] {
+        data.weChatDigests ?? []
+    }
+
+    func addWeChatDigest(_ digest: WeChatDigest) {
+        var list = data.weChatDigests ?? []
+        list.insert(digest, at: 0)
+        data.weChatDigests = list
+        commit()
+    }
+
+    func deleteWeChatDigest(id: UUID) {
+        guard var list = data.weChatDigests else { return }
+        list.removeAll { $0.id == id }
+        data.weChatDigests = list
+        commit()
+    }
+
     private var isLoading = false
     private var saveTask: Task<Void, Never>?
     private let storeURL: URL
@@ -261,6 +281,22 @@ final class AppStore: ObservableObject {
         item.remindEnabled = enabled
         item.updatedAt = Date()
         item.history.append(HistoryEntry(action: enabled ? "开启提醒" : "关闭提醒"))
+        data.tasks[idx] = item
+        commit()
+    }
+
+    /// 任务建成后调整提醒计划：首次提醒时间、是否持续提醒、每日自定时段
+    func setReminderSchedule(id: UUID, start: Date?, enabled: Bool, hours: [Int]?) {
+        guard let idx = data.tasks.firstIndex(where: { $0.id == id }) else { return }
+        var item = data.tasks[idx]
+        item.remindStart = start
+        item.remindEnabled = enabled
+        item.customReminderHours = (hours?.isEmpty ?? true) ? nil : hours
+        item.updatedAt = Date()
+        let hourText = (item.customReminderHours ?? data.settings.reminderHours)
+            .map { String(format: "%02d:00", $0) }.joined(separator: " / ")
+        item.history.append(HistoryEntry(action: "调整提醒计划",
+                                         note: "\(enabled ? "开启" : "关闭") · \(start?.dateTimeText ?? "立即") · 每天 \(hourText)"))
         data.tasks[idx] = item
         commit()
     }

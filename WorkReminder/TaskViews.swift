@@ -25,6 +25,7 @@ struct TaskDetailView: View {
     @State private var showFileImporter = false
     @State private var photoItem: PhotosPickerItem?
     @State private var showAttachmentPicker = false
+    @State private var showReminderSheet = false
 
     var body: some View {
         Group {
@@ -87,6 +88,11 @@ struct TaskDetailView: View {
         }
         .sheet(isPresented: $showCustomSnooze) {
             CustomSnoozeSheet(taskID: taskID)
+        }
+        .sheet(isPresented: $showReminderSheet) {
+            if let task = store.task(taskID) {
+                TaskReminderSheet(task: task)
+            }
         }
         .sheet(item: $previewItem) { item in
             QuickLookPreview(url: item.url)
@@ -316,9 +322,11 @@ struct TaskDetailView: View {
     }
 
     private func reminderCard(_ task: TaskItem) -> some View {
-        CardContainer(title: "提醒计划", icon: "bell.badge") {
+        let hours = task.customReminderHours ?? store.settings.reminderHours
+        let times = hours.map { String(format: "%02d:00", $0) }.joined(separator: " / ")
+        return CardContainer(title: "提醒计划", icon: "bell.badge") {
             VStack(alignment: .leading, spacing: 8) {
-                Text("默认每天 \(slotText) 提醒，未确认完成会持续提醒；完成、取消或关闭提醒后停止。")
+                Text("每天 \(times) 提醒\(task.customReminderHours == nil ? "（跟随全局设置）" : "（已自定义）")，未确认完成会持续提醒；完成、取消或关闭提醒后停止。")
                     .font(.caption)
                     .foregroundStyle(Theme.secondaryText)
                 if let next = nextReminder(for: task) {
@@ -333,6 +341,15 @@ struct TaskDetailView: View {
                         .font(.caption)
                         .foregroundStyle(Theme.secondaryText)
                 }
+                Button {
+                    showReminderSheet = true
+                } label: {
+                    Label("建成后仍可自定义提醒时间与时段", systemImage: "slider.horizontal.3")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(Theme.accent)
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 2)
             }
         }
     }
@@ -412,19 +429,16 @@ struct TaskDetailView: View {
         }
     }
 
-    private var slotText: String {
-        store.settings.reminderHours.map { String(format: "%02d:00", $0) }.joined(separator: " / ")
-    }
-
     private func nextReminder(for task: TaskItem) -> Date? {
         guard task.isOpen, task.remindEnabled else { return nil }
         let now = Date()
         let start = max(task.remindStart ?? now, now)
         if let snooze = task.snoozeUntil, snooze > now { return snooze }
         let calendar = Calendar.current
+        let hours = task.customReminderHours ?? store.settings.reminderHours
         for offset in 0...7 {
             let day = now.dayStart.addingDays(offset)
-            for hour in store.settings.reminderHours {
+            for hour in hours {
                 if let slot = calendar.date(bySettingHour: hour, minute: 0, second: 0, of: day),
                    slot > now, slot >= start {
                     return slot
@@ -550,6 +564,112 @@ struct CustomSnoozeSheet: View {
     }
 }
 
+// MARK: - 自定义提醒计划
+
+struct TaskReminderSheet: View {
+    @EnvironmentObject private var store: AppStore
+    @Environment(\.dismiss) private var dismiss
+
+    let task: TaskItem
+    @State private var enabled: Bool
+    @State private var startHas: Bool
+    @State private var start: Date
+    @State private var useGlobal: Bool
+    @State private var hours: [Int]
+    @State private var showEmptyHours = false
+
+    init(task: TaskItem) {
+        self.task = task
+        let stored = task.customReminderHours ?? []
+        _enabled = State(initialValue: task.remindEnabled)
+        _startHas = State(initialValue: task.remindStart != nil)
+        _start = State(initialValue: task.remindStart ?? Date())
+        _useGlobal = State(initialValue: stored.isEmpty)
+        _hours = State(initialValue: stored.isEmpty ? [9, 15, 20] : stored)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("提醒开关") {
+                    Toggle("持续提醒，直到确认为止", isOn: $enabled)
+                    if enabled {
+                        Toggle("设置首次提醒时间", isOn: $startHas)
+                        if startHas {
+                            DatePicker("首次提醒", selection: $start, displayedComponents: [.date, .hourAndMinute])
+                                .environment(\.locale, Locale(identifier: "zh_CN"))
+                        }
+                    }
+                }
+
+                Section("每天提醒时段") {
+                    Toggle("跟随全局设置（\(globalText)）", isOn: $useGlobal)
+                    if !useGlobal {
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 6), spacing: 6) {
+                            ForEach(0..<24, id: \.self) { hour in
+                                Button {
+                                    toggle(hour)
+                                } label: {
+                                    Text(String(format: "%02d", hour))
+                                        .font(.caption.weight(.semibold))
+                                        .frame(maxWidth: .infinity)
+                                        .padding(.vertical, 7)
+                                        .background(hours.contains(hour) ? Theme.accent : Theme.accentSoft,
+                                                    in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                        .foregroundStyle(hours.contains(hour) ? Color.white : Theme.accent)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.vertical, 4)
+                    }
+                    Text("选中的整点会各提醒一次；至少选择一个时段。")
+                        .font(.caption)
+                        .foregroundStyle(Theme.secondaryText)
+                }
+            }
+            .navigationTitle("自定义提醒")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("保存") { save() }
+                        .fontWeight(.semibold)
+                }
+            }
+            .alert("请至少选择一个提醒时段", isPresented: $showEmptyHours) {
+                Button("好", role: .cancel) {}
+            } message: {
+                Text("也可以打开「跟随全局设置」使用默认的 09:00 / 15:00 / 20:00。")
+            }
+        }
+    }
+
+    private var globalText: String {
+        store.settings.reminderHours.map { String(format: "%02d:00", $0) }.joined(separator: " / ")
+    }
+
+    private func toggle(_ hour: Int) {
+        if let index = hours.firstIndex(of: hour) {
+            hours.remove(at: index)
+        } else {
+            hours.append(hour)
+        }
+    }
+
+    private func save() {
+        if !useGlobal && hours.isEmpty {
+            showEmptyHours = true
+            return
+        }
+        store.setReminderSchedule(id: task.id,
+                                  start: startHas ? start : nil,
+                                  enabled: enabled,
+                                  hours: useGlobal ? nil : hours.sorted())
+        dismiss()
+    }
+}
+
 // MARK: - 新建 / 编辑任务
 
 struct TaskEditView: View {
@@ -571,6 +691,10 @@ struct TaskEditView: View {
     @State private var projectID: UUID?
     @State private var deviceID: UUID?
     @State private var showValidation = false
+    @State private var showNewCompany = false
+    @State private var showNewContact = false
+    @State private var showNewProject = false
+    @State private var showNewDevice = false
 
     init(task: TaskItem? = nil, presetDue: Date? = nil, presetProject: UUID? = nil) {
         existing = task
@@ -671,6 +795,23 @@ struct TaskEditView: View {
             } header: {
                 FormSectionHeader(text: "关联档案")
             }
+
+            Section {
+                Menu {
+                    Button("新建客户") { showNewCompany = true }
+                    Button("新建联系人") { showNewContact = true }
+                    Button("新建项目") { showNewProject = true }
+                    Button("新建 UPS 设备") { showNewDevice = true }
+                } label: {
+                    Label("手动新建档案并关联", systemImage: "plus.circle")
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(Theme.accent)
+                }
+            } footer: {
+                Text("新建后返回本页，在上方选择对应档案即可完成关联。")
+                    .font(.caption2)
+                    .foregroundStyle(Theme.secondaryText)
+            }
         }
         .navigationTitle(existing == nil ? "新建任务" : "编辑任务")
         .navigationBarTitleDisplayMode(.inline)
@@ -685,6 +826,18 @@ struct TaskEditView: View {
         }
         .alert("请填写任务标题", isPresented: $showValidation) {
             Button("好", role: .cancel) {}
+        }
+        .sheet(isPresented: $showNewCompany) {
+            NavigationStack { CompanyEditView() }
+        }
+        .sheet(isPresented: $showNewContact) {
+            NavigationStack { ContactEditView(companyID: companyID) }
+        }
+        .sheet(isPresented: $showNewProject) {
+            NavigationStack { ProjectEditView() }
+        }
+        .sheet(isPresented: $showNewDevice) {
+            NavigationStack { DeviceEditView() }
         }
         .onChange(of: companyID) { _, _ in
             if let contactID, let contract = store.contact(contactID), contract.companyID != companyID {

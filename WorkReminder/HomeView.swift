@@ -77,6 +77,7 @@ struct HomeView: View {
 
                 statGrid
                 assistantCard
+                weChatDigestCard
 
                 if !store.overdueTasks.isEmpty {
                     section(title: "逾期未完成", icon: "exclamationmark.triangle.fill", tint: Theme.danger,
@@ -254,8 +255,34 @@ struct HomeView: View {
         }
     }
 
-    private var recentCompleted: some View {
-        let done = store.data.tasks
+    private var weChatDigestCard: some View {
+        NavigationLink {
+            WeChatDigestListView()
+        } label: {
+            CardContainer {
+                HStack(spacing: 12) {
+                    IconBadge(icon: "sparkles", color: Theme.purple, size: 38)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("AI 微信纪要")
+                            .font(.subheadline.weight(.semibold))
+                        Text(store.weChatDigests.isEmpty
+                             ? "导入微信截图，自动筛选近一个月消息并生成摘要"
+                             : "已保存 \(store.weChatDigests.count) 份纪要，最近：\(store.weChatDigests.first?.title ?? "")")
+                            .font(.caption)
+                            .foregroundStyle(Theme.secondaryText)
+                            .lineLimit(2)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Theme.tertiaryText)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var recentCompleted: some View {        let done = store.data.tasks
             .filter { $0.status == .completed }
             .sorted { ($0.completedAt ?? .distantPast) > ($1.completedAt ?? .distantPast) }
         return VStack(alignment: .leading, spacing: 8) {

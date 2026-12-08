@@ -77,6 +77,17 @@ struct SettingsView: View {
             }
 
             Section {
+                NavigationLink {
+                    WeChatDigestListView()
+                } label: {
+                    Label("AI 微信纪要（截图导入 + 自动摘要）", systemImage: "sparkles")
+                        .font(.footnote)
+                }
+            } header: {
+                FormSectionHeader(text: "智能整理")
+            }
+
+            Section {
                 Toggle(isOn: Binding(
                     get: { store.settings.faceIDEnabled },
                     set: { isOn in

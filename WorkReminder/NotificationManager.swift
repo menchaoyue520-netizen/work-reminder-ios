@@ -66,9 +66,10 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
 
         for task in tasks where task.isOpen && task.remindEnabled {
             let start = max(task.remindStart ?? now, now)
+            let hours = task.customReminderHours.flatMap { $0.isEmpty ? nil : $0 } ?? settings.reminderHours
             for offset in 0...7 {
                 let day = calendar.startOfDay(for: now).addingDays(offset)
-                for hour in settings.reminderHours {
+                for hour in hours {
                     guard let slot = calendar.date(bySettingHour: hour, minute: 0, second: 0, of: day) else { continue }
                     if slot <= now.addingTimeInterval(120) { continue }
                     if slot < start { continue }

@@ -208,6 +208,8 @@ struct TaskItem: Identifiable, Codable, Hashable {
     var completedAt: Date?
     var remindEnabled: Bool = true
     var snoozeUntil: Date?
+    /// 每个任务可单独指定每天的提醒时段（小时，0-23）；为空时使用全局设置
+    var customReminderHours: [Int]? = nil
     var companyID: UUID?
     var contactID: UUID?
     var projectID: UUID?
@@ -359,6 +361,29 @@ struct AppSettings: Codable {
     var snoozeMinutes: Int = 30
 }
 
+// MARK: - 微信沟通纪要
+
+struct WeChatMessage: Identifiable, Codable, Hashable {
+    var id: UUID = UUID()
+    var sender: String = ""
+    var text: String = ""
+    var date: Date?
+}
+
+struct WeChatDigest: Identifiable, Codable, Hashable {
+    var id: UUID = UUID()
+    var title: String
+    var rangeStart: Date?
+    var rangeEnd: Date?
+    var messageCount: Int = 0
+    var participants: [String] = []
+    var summary: String = ""
+    var highlights: [String] = []
+    var actionItems: [String] = []
+    var sourceNote: String = ""
+    var createdAt: Date = Date()
+}
+
 // MARK: - 根数据
 
 struct AppData: Codable {
@@ -373,6 +398,7 @@ struct AppData: Codable {
     var needs: [CustomerNeed] = []
     var communications: [CommunicationLog] = []
     var settings: AppSettings = AppSettings()
+    var weChatDigests: [WeChatDigest]? = nil
 }
 
 // MARK: - 日期工具

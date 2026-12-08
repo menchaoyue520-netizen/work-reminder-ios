@@ -5,6 +5,8 @@ struct CustomerListView: View {
     @EnvironmentObject private var store: AppStore
     @State private var query = ""
     @State private var showAdd = false
+    @State private var showAddContact = false
+    @State private var editingContact: Contact?
 
     var body: some View {
         NavigationStack {
@@ -20,6 +22,9 @@ struct CustomerListView: View {
                             companyRow(company)
                         }
                     }
+                    if !unassignedContacts.isEmpty {
+                        independentContactsCard
+                    }
                 }
                 .padding(16)
                 .padding(.bottom, 20)
@@ -31,8 +36,17 @@ struct CustomerListView: View {
                         prompt: "公司名称、联系人、手机号、地区")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        showAdd = true
+                    Menu {
+                        Button {
+                            showAdd = true
+                        } label: {
+                            Label("新建客户", systemImage: "building.2")
+                        }
+                        Button {
+                            showAddContact = true
+                        } label: {
+                            Label("新建联系人（可从通讯录导入）", systemImage: "person.crop.circle.badge.plus")
+                        }
                     } label: {
                         Image(systemName: "plus")
                     }
@@ -41,12 +55,65 @@ struct CustomerListView: View {
             .sheet(isPresented: $showAdd) {
                 NavigationStack { CompanyEditView() }
             }
+            .sheet(isPresented: $showAddContact) {
+                NavigationStack { ContactEditView(companyID: nil) }
+            }
+            .sheet(item: $editingContact) { contact in
+                NavigationStack { ContactEditView(companyID: contact.companyID, contact: contact) }
+            }
         }
     }
 
     private var filtered: [Company] {
         guard !query.trimmed.isEmpty else { return store.data.companies }
         return store.searchCompanies(query)
+    }
+
+    private var unassignedContacts: [Contact] {
+        let list = store.data.contacts.filter { $0.companyID == nil }
+        guard !query.trimmed.isEmpty else { return list }
+        let q = query.trimmed.lowercased()
+        return list.filter {
+            $0.name.lowercased().contains(q) || $0.phone.contains(q) || $0.wechat.lowercased().contains(q)
+        }
+    }
+
+    private var independentContactsCard: some View {
+        CardContainer(title: "独立联系人（\(unassignedContacts.count)）", icon: "person.crop.circle") {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(unassignedContacts) { contact in
+                    HStack(alignment: .top, spacing: 10) {
+                        IconBadge(icon: "person.fill", color: Theme.accent, size: 30)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(contact.name).font(.footnote.weight(.semibold))
+                            HStack(spacing: 10) {
+                                if !contact.phone.isEmpty {
+                                    Button { ContactActions.call(contact.phone) } label: {
+                                        Label(contact.phone, systemImage: "phone.fill")
+                                            .font(.system(size: 10)).foregroundStyle(Theme.accent)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                                if !contact.wechat.isEmpty {
+                                    Button { ContactActions.openWeChat(contact.wechat) } label: {
+                                        Label("微信", systemImage: "message.fill")
+                                            .font(.system(size: 10)).foregroundStyle(Theme.success)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
+                        Spacer()
+                        Button { editingContact = contact } label: {
+                            Image(systemName: "pencil").font(.caption).foregroundStyle(Theme.secondaryText)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(.vertical, 3)
+                    if contact != unassignedContacts.last { Divider() }
+                }
+            }
+        }
     }
 
     private var headerCard: some View {
@@ -257,11 +324,11 @@ struct CompanyDetailView: View {
                                 }
                                 if !contact.wechat.isEmpty {
                                     Button {
-                                        UIPasteboard.general.string = contact.wechat
+                                        ContactActions.openWeChat(contact.wechat)
                                     } label: {
-                                        Label(contact.wechat, systemImage: "doc.on.doc")
+                                        Label("微信 \(contact.wechat)", systemImage: "message.fill")
                                             .font(.system(size: 10))
-                                            .foregroundStyle(Theme.secondaryText)
+                                            .foregroundStyle(Theme.success)
                                     }
                                     .buttonStyle(.plain)
                                 }
@@ -544,6 +611,7 @@ struct ContactEditView: View {
     @State private var wechat = ""
     @State private var email = ""
     @State private var note = ""
+    @State private var showContactPicker = false
 
     init(companyID: UUID?, contact: Contact? = nil) {
         self.companyID = companyID
@@ -559,6 +627,14 @@ struct ContactEditView: View {
 
     var body: some View {
         Form {
+            Section {
+                Button {
+                    showContactPicker = true
+                } label: {
+                    Label("从手机通讯录导入姓名和手机号", systemImage: "person.crop.circle.badge.plus")
+                        .font(.footnote)
+                }
+            }
             Section("联系人") {
                 TextField("姓名 *", text: $name)
                 TextField("职务（如 客户经理）", text: $title)
@@ -577,6 +653,13 @@ struct ContactEditView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+            ToolbarItem(placement: .topBarLeading) {
+                Button {
+                    showContactPicker = true
+                } label: {
+                    Label("通讯录", systemImage: "person.crop.circle.badge.plus")
+                }
+            }
             ToolbarItem(placement: .confirmationAction) {
                 Button("保存") {
                     let clean = name.trimmed
@@ -600,6 +683,18 @@ struct ContactEditView: View {
                 }
                 .fontWeight(.semibold)
                 .disabled(name.trimmed.isEmpty)
+            }
+        }
+        .sheet(isPresented: $showContactPicker) {
+            ContactPickerView { contact in
+                name = ContactImport.fullName(contact)
+                let importedPhone = ContactImport.phone(contact)
+                if !importedPhone.isEmpty { phone = importedPhone }
+                let org = ContactImport.organization(contact)
+                if !org.isEmpty, note.trimmed.isEmpty {
+                    note = "单位：\(org)"
+                }
+                showContactPicker = false
             }
         }
     }

@@ -29,11 +29,16 @@
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>用于把语音转写为任务文字，识别结果会先展示确认页面。</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>用于从相册添加设备现场照片和维修凭证。</string>
+	<string>用于选择微信聊天截图生成沟通纪要，以及添加设备现场照片和维修凭证。</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>用于把导出的报表或照片保存到相册。</string>
 	<key>NSContactsUsageDescription</key>
-	<string>用于把客户联系人信息补充到本地客户档案。</string>
+	<string>用于把手机通讯录中的客户联系人姓名和电话补充到本地客户档案。</string>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>weixin</string>
+		<string>weixinwork</string>
+	</array>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
 	<key>UIFileSharingEnabled</key>
